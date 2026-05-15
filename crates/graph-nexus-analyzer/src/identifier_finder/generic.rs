@@ -82,3 +82,102 @@ fn walk(
         walk(child, source, target, id_kinds, skip_subtree_kinds, out);
     }
 }
+
+/// Parse `source` with `language` and emit a byte-range for every
+/// whole-word occurrence of `target` inside any node whose kind is in
+/// `comment_kinds`. "Whole-word" means the character on each side of
+/// the match (in the comment's own text) is not an identifier
+/// character (`[A-Za-z0-9_]`).
+///
+/// Comments that don't contain the target are skipped; comments that
+/// contain it but as part of a longer word (e.g. `// barfoo` when
+/// renaming `foo`) emit no hit.
+pub fn find_in_comments(
+    source: &[u8],
+    target: &str,
+    language: &tree_sitter::Language,
+    comment_kinds: &[&str],
+) -> Vec<IdentifierRange> {
+    let mut parser = Parser::new();
+    if parser.set_language(language).is_err() {
+        return Vec::new();
+    }
+    let Some(tree) = parser.parse(source, None) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    walk_comments(tree.root_node(), source, target.as_bytes(), comment_kinds, &mut out);
+    out
+}
+
+fn walk_comments(
+    node: Node<'_>,
+    source: &[u8],
+    needle: &[u8],
+    comment_kinds: &[&str],
+    out: &mut Vec<IdentifierRange>,
+) {
+    let kind = node.kind();
+    if comment_kinds.contains(&kind) {
+        let start_byte = node.start_byte();
+        let end_byte = node.end_byte();
+        if let Some(slice) = source.get(start_byte..end_byte) {
+            collect_whole_word_hits(slice, start_byte, node.start_position().row, needle, out);
+        }
+        // Comments don't have meaningful identifier children — skip recursion.
+        return;
+    }
+    let mut c = node.walk();
+    for child in node.children(&mut c) {
+        walk_comments(child, source, needle, comment_kinds, out);
+    }
+}
+
+/// Scan `slice` (a comment's bytes) for whole-word occurrences of
+/// `needle` and push `IdentifierRange`s whose byte offsets are
+/// expressed in the source-file coordinate system (so the rename's
+/// later descending-offset splice works without translation).
+pub(super) fn collect_whole_word_hits(
+    slice: &[u8],
+    abs_start: usize,
+    abs_row_start: usize,
+    needle: &[u8],
+    out: &mut Vec<IdentifierRange>,
+) {
+    if needle.is_empty() || slice.len() < needle.len() {
+        return;
+    }
+    let mut row_within = 0usize;
+    let mut last_nl_off = 0usize;
+    let mut i = 0usize;
+    while i + needle.len() <= slice.len() {
+        // Update line tracking for accurate `row` on hits.
+        if slice[i] == b'\n' {
+            row_within += 1;
+            last_nl_off = i + 1;
+            i += 1;
+            continue;
+        }
+        if slice[i..i + needle.len()] == *needle {
+            let before_ok = i == 0 || !is_word_byte(slice[i - 1]);
+            let after_idx = i + needle.len();
+            let after_ok = after_idx >= slice.len() || !is_word_byte(slice[after_idx]);
+            if before_ok && after_ok {
+                out.push(IdentifierRange {
+                    start_byte: abs_start + i,
+                    end_byte: abs_start + i + needle.len(),
+                    row: abs_row_start + row_within,
+                    col: i - last_nl_off,
+                });
+                i += needle.len();
+                continue;
+            }
+        }
+        i += 1;
+    }
+}
+
+#[inline]
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}

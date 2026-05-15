@@ -24,6 +24,7 @@ pub mod rust;
 pub mod swift;
 pub mod typescript;
 
+use generic::{collect_whole_word_hits, find_in_comments};
 use graph_nexus_core::analyzer::types::IdentifierRange;
 
 /// Dispatch identifier-occurrence scan to the matching per-language
@@ -68,6 +69,62 @@ fn ext_of(path: &str) -> String {
     path.rsplit_once('.')
         .map(|(_, e)| e.to_lowercase())
         .unwrap_or_default()
+}
+
+/// Dispatch comment-occurrence scan based on `path`'s file extension.
+/// Returns byte ranges of whole-word matches of `target_name` inside
+/// AST comment nodes (line + block comments). Used by `gnx rename
+/// --comment`. Unsupported languages emit `Vec::new()`.
+pub fn find_comment_occurrences(
+    path: &str,
+    source: &[u8],
+    target_name: &str,
+) -> Vec<IdentifierRange> {
+    let ext = ext_of(path);
+    let (language, kinds): (tree_sitter::Language, &[&str]) = match ext.as_str() {
+        "py" | "pyi" => (tree_sitter_python::LANGUAGE.into(), &["comment"]),
+        "ts" => (tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(), &["comment"]),
+        "tsx" => (tree_sitter_typescript::LANGUAGE_TSX.into(), &["comment"]),
+        "js" | "jsx" | "mjs" | "cjs" => (tree_sitter_javascript::LANGUAGE.into(), &["comment"]),
+        "rs" => (
+            tree_sitter_rust::LANGUAGE.into(),
+            &["line_comment", "block_comment"],
+        ),
+        "java" => (tree_sitter_java::LANGUAGE.into(), &["line_comment", "block_comment"]),
+        "kt" | "kts" => (
+            tree_sitter_kotlin::LANGUAGE.into(),
+            &["line_comment", "multiline_comment"],
+        ),
+        "cs" => (tree_sitter_c_sharp::LANGUAGE.into(), &["comment"]),
+        "go" => (tree_sitter_go::LANGUAGE.into(), &["comment"]),
+        "php" => (tree_sitter_php::LANGUAGE_PHP.into(), &["comment"]),
+        "rb" => (tree_sitter_ruby::LANGUAGE.into(), &["comment"]),
+        "swift" => (tree_sitter_swift::LANGUAGE.into(), &["comment", "multiline_comment"]),
+        "c" | "h" => (tree_sitter_c::LANGUAGE.into(), &["comment"]),
+        "cpp" | "hpp" | "cc" | "hh" | "cxx" | "hxx" => (
+            tree_sitter_cpp::LANGUAGE.into(),
+            &["comment"],
+        ),
+        "dart" => (
+            tree_sitter_dart::LANGUAGE.into(),
+            &["comment", "documentation_comment"],
+        ),
+        _ => return Vec::new(),
+    };
+    find_in_comments(source, target_name, &language, kinds)
+}
+
+/// Whole-word scan for `target_name` across the raw bytes of a
+/// markdown file. Used by `gnx rename --reference` — Markdown isn't
+/// AST-dispatched (no tree-sitter parse) so this is a pure byte-level
+/// substring scan with identifier-boundary checks
+/// (`[A-Za-z0-9_]` on both sides means "not a hit").
+///
+/// Caller is responsible for filtering by extension (`.md` / `.markdown`).
+pub fn find_markdown_occurrences(source: &[u8], target_name: &str) -> Vec<IdentifierRange> {
+    let mut out = Vec::new();
+    collect_whole_word_hits(source, 0, 0, target_name.as_bytes(), &mut out);
+    out
 }
 
 #[cfg(test)]

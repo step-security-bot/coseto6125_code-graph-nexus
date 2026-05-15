@@ -80,6 +80,7 @@ fn dry_run_reports_hits_without_mutating_files() {
             "fresh_name",
             "--repo",
             root.to_str().unwrap(),
+            "--code",
             "--dry-run",
         ])
         .env("HOME", &home)
@@ -138,6 +139,7 @@ fn execute_renames_both_def_and_callers() {
             "fresh_name",
             "--repo",
             root.to_str().unwrap(),
+            "--code",
         ])
         .env("HOME", &home)
         .current_dir(root)
@@ -181,5 +183,171 @@ fn execute_renames_both_def_and_callers() {
     assert!(
         user_after.contains("import fresh_name"),
         "import binding should be renamed; got:\n{user_after}",
+    );
+}
+
+#[test]
+fn no_mode_flag_errors_out() {
+    let repo = setup_repo();
+    let root = repo.path();
+    let home = root.join(".home");
+
+    let out = Command::new(gnx_bin())
+        .args([
+            "rename",
+            "--symbol",
+            "old_name",
+            "--new-name",
+            "fresh_name",
+            "--repo",
+            root.to_str().unwrap(),
+            "--dry-run",
+        ])
+        .env("HOME", &home)
+        .current_dir(root)
+        .output()
+        .expect("gnx rename failed to spawn");
+    assert!(
+        !out.status.success(),
+        "must exit non-zero when no mode flag is set"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("must specify at least one of --code"),
+        "must surface the missing-flag error message; got: {stderr}",
+    );
+}
+
+#[test]
+fn comment_mode_renames_inside_python_comments() {
+    let repo = tempfile::tempdir().expect("tempdir");
+    let root = repo.path();
+    // Python source: `old_name` appears in def, body, AND a comment
+    // that mentions it. --code-only must NOT touch the comment.
+    let src = "# Calling old_name() is the entry point.\n\
+               def old_name():\n    return 1\n\n\
+               # Helper: old_name handles the request.\nold_name()\n";
+    std::fs::write(root.join("rename_def.py"), src).unwrap();
+    run_git(root, &["init", "-q"]);
+    run_git(root, &["config", "user.email", "t@e"]);
+    run_git(root, &["config", "user.name", "t"]);
+    run_git(root, &["add", "."]);
+    run_git(root, &["commit", "-q", "-m", "init"]);
+    let home = root.join(".home");
+    std::fs::create_dir_all(&home).unwrap();
+    Command::new(gnx_bin())
+        .args(["index", "--repo", root.to_str().unwrap()])
+        .env("HOME", &home)
+        .current_dir(root)
+        .output()
+        .expect("gnx index spawn");
+
+    // First: --code only, verify comments are NOT touched.
+    let out = Command::new(gnx_bin())
+        .args([
+            "rename",
+            "--symbol",
+            "old_name",
+            "--new-name",
+            "fresh_name",
+            "--repo",
+            root.to_str().unwrap(),
+            "--code",
+        ])
+        .env("HOME", &home)
+        .current_dir(root)
+        .output()
+        .expect("gnx rename --code spawn");
+    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    let after_code = std::fs::read_to_string(root.join("rename_def.py")).unwrap();
+    assert!(after_code.contains("def fresh_name()"), "def renamed; got:\n{after_code}");
+    assert!(
+        after_code.contains("# Calling old_name()"),
+        "first comment must still mention old_name (--code only); got:\n{after_code}"
+    );
+    assert!(
+        after_code.contains("# Helper: old_name"),
+        "second comment must still mention old_name (--code only); got:\n{after_code}"
+    );
+
+    // Second pass: --comment only, verify comments NOW pick up the rename.
+    let out = Command::new(gnx_bin())
+        .args([
+            "rename",
+            "--symbol",
+            "old_name",
+            "--new-name",
+            "fresh_name",
+            "--repo",
+            root.to_str().unwrap(),
+            "--comment",
+        ])
+        .env("HOME", &home)
+        .current_dir(root)
+        .output()
+        .expect("gnx rename --comment spawn");
+    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    let after_comment = std::fs::read_to_string(root.join("rename_def.py")).unwrap();
+    assert!(
+        after_comment.contains("# Calling fresh_name()"),
+        "comment must now be renamed (--comment); got:\n{after_comment}"
+    );
+    assert!(
+        !after_comment.contains("old_name"),
+        "no `old_name` should remain anywhere; got:\n{after_comment}"
+    );
+}
+
+#[test]
+fn reference_mode_renames_inside_markdown() {
+    let repo = tempfile::tempdir().expect("tempdir");
+    let root = repo.path();
+    // Just a markdown file — no source code needed for --reference.
+    std::fs::write(
+        root.join("README.md"),
+        "# API\n\nCall `old_name` to start.\nSee `old_name` docs.\n",
+    )
+    .unwrap();
+    // But we need a minimal source file for `gnx index` to have
+    // something to index.
+    std::fs::write(root.join("rename_def.py"), "x = 1\n").unwrap();
+    run_git(root, &["init", "-q"]);
+    run_git(root, &["config", "user.email", "t@e"]);
+    run_git(root, &["config", "user.name", "t"]);
+    run_git(root, &["add", "."]);
+    run_git(root, &["commit", "-q", "-m", "init"]);
+    let home = root.join(".home");
+    std::fs::create_dir_all(&home).unwrap();
+    Command::new(gnx_bin())
+        .args(["index", "--repo", root.to_str().unwrap()])
+        .env("HOME", &home)
+        .current_dir(root)
+        .output()
+        .expect("gnx index spawn");
+
+    let out = Command::new(gnx_bin())
+        .args([
+            "rename",
+            "--symbol",
+            "old_name",
+            "--new-name",
+            "fresh_name",
+            "--repo",
+            root.to_str().unwrap(),
+            "--reference",
+        ])
+        .env("HOME", &home)
+        .current_dir(root)
+        .output()
+        .expect("gnx rename --reference spawn");
+    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    let after = std::fs::read_to_string(root.join("README.md")).unwrap();
+    assert!(
+        after.contains("Call `fresh_name`"),
+        "markdown reference must be renamed; got:\n{after}"
+    );
+    assert!(
+        !after.contains("old_name"),
+        "no `old_name` should remain; got:\n{after}"
     );
 }
