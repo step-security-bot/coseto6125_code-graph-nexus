@@ -71,10 +71,8 @@ fn ext_of(path: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Dispatch comment-occurrence scan based on `path`'s file extension.
-/// Returns byte ranges of whole-word matches of `target_name` inside
-/// AST comment nodes (line + block comments). Used by `gnx rename
-/// --comment`. Unsupported languages emit `Vec::new()`.
+/// Whole-word matches of `target_name` inside AST comment nodes
+/// (line + block per language). Unsupported extensions emit `Vec::new()`.
 pub fn find_comment_occurrences(
     path: &str,
     source: &[u8],
@@ -114,13 +112,8 @@ pub fn find_comment_occurrences(
     find_in_comments(source, target_name, &language, kinds)
 }
 
-/// Whole-word scan for `target_name` across the raw bytes of a
-/// markdown file. Used by `gnx rename --reference` — Markdown isn't
-/// AST-dispatched (no tree-sitter parse) so this is a pure byte-level
-/// substring scan with identifier-boundary checks
-/// (`[A-Za-z0-9_]` on both sides means "not a hit").
-///
-/// Caller is responsible for filtering by extension (`.md` / `.markdown`).
+/// Whole-word scan for `target_name` across raw bytes (Markdown has no
+/// AST dispatch). Caller filters by extension.
 pub fn find_markdown_occurrences(source: &[u8], target_name: &str) -> Vec<IdentifierRange> {
     let mut out = Vec::new();
     collect_whole_word_hits(source, 0, 0, target_name.as_bytes(), &mut out);

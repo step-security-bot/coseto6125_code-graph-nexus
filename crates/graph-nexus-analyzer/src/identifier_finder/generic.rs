@@ -151,7 +151,6 @@ pub(super) fn collect_whole_word_hits(
     let mut last_nl_off = 0usize;
     let mut i = 0usize;
     while i + needle.len() <= slice.len() {
-        // Update line tracking for accurate `row` on hits.
         if slice[i] == b'\n' {
             row_within += 1;
             last_nl_off = i + 1;
@@ -179,5 +178,49 @@ pub(super) fn collect_whole_word_hits(
 
 #[inline]
 fn is_word_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+    // Treat any non-ASCII byte (lead byte ≥ 0xC0 or continuation byte
+    // 0x80..=0xBF) as a word byte so non-ASCII letters (CJK, accented,
+    // RTL scripts) form a boundary with adjacent ASCII identifiers.
+    // Without this guard, `中foo` would match `foo` as a whole word
+    // because the trailing byte of `中` (0xAD) is not ASCII
+    // alphanumeric — false positive on every non-English doc / comment.
+    b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_word_hits_skip_match_adjacent_to_cjk() {
+        // Without the non-ASCII guard in `is_word_byte`, `中foo` would
+        // emit a hit because `is_ascii_alphanumeric(0xAD)` is false.
+        let mut out = Vec::new();
+        collect_whole_word_hits("中foo".as_bytes(), 0, 0, b"foo", &mut out);
+        assert!(
+            out.is_empty(),
+            "non-ASCII letter (中) must form a word boundary; got {:?}",
+            out
+        );
+    }
+
+    #[test]
+    fn whole_word_hits_match_pure_ascii_boundaries() {
+        let mut out = Vec::new();
+        collect_whole_word_hits(b" foo ", 0, 0, b"foo", &mut out);
+        assert_eq!(out.len(), 1, "ASCII whitespace boundary must match");
+        assert_eq!(out[0].start_byte, 1);
+        assert_eq!(out[0].end_byte, 4);
+    }
+
+    #[test]
+    fn whole_word_hits_skip_substring_in_longer_identifier() {
+        let mut out = Vec::new();
+        collect_whole_word_hits(b"barfoo", 0, 0, b"foo", &mut out);
+        assert!(
+            out.is_empty(),
+            "substring inside an identifier must not match; got {:?}",
+            out
+        );
+    }
 }
