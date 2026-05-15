@@ -178,7 +178,7 @@ pub struct RouteShape {
 
 /// File-level record of a truly unresolvable code pattern (eval/dynamic
 /// import/cross-object reflection/...). Persisted in the graph so that
-/// `gnx context` / `gnx analyze` can surface blind spots to the LLM,
+/// `gnx context` / `gnx index` can surface blind spots to the LLM,
 /// telling it "we cannot see past this site — confirm manually".
 #[derive(Archive, Deserialize, Serialize, Debug, Clone)]
 #[rkyv(derive(Debug))]

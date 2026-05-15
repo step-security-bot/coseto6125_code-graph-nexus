@@ -4,6 +4,13 @@
 //! 1. **Plan (graph)**: load `graph.bin`, find the target node by name,
 //!    collect inbound-edge source files + the target's own file. Bails
 //!    with `error: ambiguous` if multiple nodes share the name.
+//! 1b. **Plan fallback (text scan)**: walk the repo tree, byte-substring
+//!    scan source files for the target name, union into the candidate
+//!    set. Covers references the analyzer doesn't emit edges for yet
+//!    (e.g. Rust type usages inside enum-variant payloads or fn
+//!    signatures). Stage 2's AST filter still drops string-literal /
+//!    comment false positives — the text scan only *widens* the
+//!    candidate set, it never bypasses verification.
 //! 2. **Verify (AST)**: tree-sitter parse each affected file,
 //!    find every `identifier` byte-range whose text matches the
 //!    target. Supported languages: Python, TypeScript/TSX, JavaScript,
@@ -18,8 +25,17 @@ use graph_nexus_analyzer::identifier_finder::find_identifier_occurrences;
 use graph_nexus_core::analyzer::types::IdentifierRange;
 use graph_nexus_core::registry::atomic_write_bytes;
 use graph_nexus_core::GnxError;
+use ignore::WalkBuilder;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+
+/// File extensions whose contents we'll text-scan in Stage 1b. Must stay
+/// in sync with `identifier_finder::find_identifier_occurrences`'s
+/// dispatcher — scanning a file we can't AST-verify wastes work.
+const SCANNABLE_EXTS: &[&str] = &[
+    "py", "pyi", "ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "java", "kt", "kts", "cs", "go",
+    "php", "rb", "swift", "c", "h", "cpp", "hpp", "cc", "hh", "cxx", "hxx", "dart",
+];
 
 #[derive(Args, Debug, Clone)]
 pub struct RenameArgs {
@@ -63,10 +79,14 @@ pub fn run(args: RenameArgs, engine: &Engine) -> Result<(), GnxError> {
         });
     }
 
-    let mut affected_file_idx: HashSet<usize> = HashSet::new();
+    // Stage 1 candidates collected as absolute paths. Using absolute
+    // everywhere keeps the dedup set consistent between graph-resolved
+    // entries and the text-scan walk in Stage 1b.
+    let mut candidates: HashSet<PathBuf> = HashSet::new();
     for &target_idx in &target_indices {
         let target_node = &graph.nodes[target_idx];
-        affected_file_idx.insert(target_node.file_idx.to_native() as usize);
+        let f_idx = target_node.file_idx.to_native() as usize;
+        candidates.insert(repo_root.join(graph.files[f_idx].path.resolve(&graph.string_pool)));
 
         let in_start = graph.in_offsets[target_idx].to_native() as usize;
         let in_end = graph.in_offsets[target_idx + 1].to_native() as usize;
@@ -74,19 +94,65 @@ pub fn run(args: RenameArgs, engine: &Engine) -> Result<(), GnxError> {
             let edge_idx = graph.in_edge_idx[i].to_native() as usize;
             let edge = &graph.edges[edge_idx];
             let src = &graph.nodes[edge.source.to_native() as usize];
-            affected_file_idx.insert(src.file_idx.to_native() as usize);
+            let s_idx = src.file_idx.to_native() as usize;
+            candidates.insert(repo_root.join(graph.files[s_idx].path.resolve(&graph.string_pool)));
         }
     }
 
-    // Stage 2: parse each file, find identifier occurrences.
+    // Stage 1b: text-scan fallback. Some references the analyzer doesn't
+    // model as graph edges yet — Rust type-uses inside enum variant
+    // payloads / fn signatures / struct fields are the canonical
+    // example. A byte-substring scan over source files (extension-gated
+    // to the same set the AST verifier supports) widens the candidate
+    // pool; Stage 2 still strips string/comment false positives.
+    //
+    // Default `WalkBuilder` respects .gitignore + skips hidden dirs,
+    // which is what we want: `.git/`, `.gitnexus-rs/`, and
+    // `.claude/worktrees/` must NOT be touched by the text scan (the
+    // worktrees in particular can hold sibling-branch copies of source
+    // files; renaming in there would silently mutate other Claude
+    // sessions' work).
+    let needle = args.symbol.as_bytes();
+    for entry in WalkBuilder::new(&repo_root).build().flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        if candidates.contains(path) {
+            continue;
+        }
+        let Some(ext) = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_lowercase())
+        else {
+            continue;
+        };
+        if !SCANNABLE_EXTS.iter().any(|s| *s == ext) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        // Byte-window substring scan. Fast enough that a ~20k-file repo
+        // completes in well under a second.
+        if bytes.windows(needle.len()).any(|w| w == needle) {
+            candidates.insert(path.to_path_buf());
+        }
+    }
+
+    // Stage 2: parse each candidate file, find identifier occurrences.
     let mut hits: Vec<(PathBuf, Vec<IdentifierRange>)> = Vec::new();
-    for file_idx in affected_file_idx {
-        let rel_path = graph.files[file_idx].path.resolve(&graph.string_pool);
-        let abs_path = repo_root.join(rel_path);
+    for abs_path in candidates {
+        let rel_path = abs_path
+            .strip_prefix(&repo_root)
+            .unwrap_or(&abs_path)
+            .to_string_lossy()
+            .replace('\\', "/");
         let Ok(bytes) = std::fs::read(&abs_path) else {
             continue;
         };
-        let occurrences = find_identifier_occurrences(rel_path, &bytes, &args.symbol);
+        let occurrences = find_identifier_occurrences(&rel_path, &bytes, &args.symbol);
         if !occurrences.is_empty() {
             hits.push((abs_path, occurrences));
         }

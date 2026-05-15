@@ -328,7 +328,7 @@ fn render_compact(value: &serde_json::Value) -> String {
 
     // live_blind_spots — only shown when graph.bin was loadable. On a
     // fresh checkout with no graph, the section is silently skipped so
-    // doctor remains useful before the first `gnx analyze`.
+    // doctor remains useful before the first `gnx index`.
     let lbs = &value["live_blind_spots"];
     if lbs.is_object() {
         out.push_str("live_blind_spots:\n");
@@ -475,7 +475,7 @@ mod tests {
     fn render_compact_skips_live_blind_spots_section_when_null() {
         // No graph.bin at this path => live_blind_spots is null => the
         // section must be silently omitted so doctor stays useful on a
-        // fresh checkout before the first `gnx analyze`.
+        // fresh checkout before the first `gnx index`.
         let v = build_payload(std::path::Path::new("/tmp/does/not/exist"));
         let s = render_compact(&v);
         assert!(

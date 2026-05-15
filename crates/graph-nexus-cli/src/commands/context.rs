@@ -32,20 +32,15 @@ pub struct ContextArgs {
 
     /// Substring filter applied to the target file path of incoming/outgoing
     /// edges. Case-sensitive substring match (not glob).
-    #[arg(long = "file_path", alias = "file-path")]
+    #[arg(long)]
     pub file_path: Option<String>,
 
     /// Comma-separated list of relation types (lowercase, e.g. `calls,imports`).
-    #[arg(long = "relation_types", alias = "relation-types")]
+    #[arg(long)]
     pub relation_types: Option<String>,
 
     /// Include edges whose target lives in a test file. Defaults to false.
-    #[arg(
-        long = "include_tests",
-        alias = "include-tests",
-        alias = "includeTests",
-        default_value_t = false
-    )]
+    #[arg(long, default_value_t = false)]
     pub include_tests: bool,
 }
 

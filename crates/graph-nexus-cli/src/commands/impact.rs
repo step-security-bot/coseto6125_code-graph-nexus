@@ -58,16 +58,13 @@ pub struct ImpactArgs {
 
     /// Substring filter on result entries by file path. Same emission-only
     /// semantics as `--kind` (non-matching nodes are still traversed).
-    /// Snake-case is the documented form (CLAUDE.md GitNexus workflow); the
-    /// kebab alias is accepted too.
-    #[arg(long = "file_path", alias = "file-path")]
+    #[arg(long)]
     pub file_path: Option<String>,
 
     /// Comma-separated relation types to follow during traversal (e.g.
     /// `calls,extends`). Edges of other rel types are skipped entirely,
     /// shrinking the BFS frontier rather than just filtering output.
-    /// Snake-case is the documented form; kebab alias is accepted.
-    #[arg(long = "relation_types", alias = "relation-types")]
+    #[arg(long)]
     pub relation_types: Option<String>,
 }
 

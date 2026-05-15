@@ -14,7 +14,7 @@ fn run_git(repo: &Path, args: &[&str]) {
 }
 
 /// Build a temp Python repo containing a file with multiple blind-spot
-/// patterns (eval/exec/dynamic-import/cross-getattr) and run `gnx analyze`
+/// patterns (eval/exec/dynamic-import/cross-getattr) and run `gnx index`
 /// against it so subsequent doctor calls have a real graph.bin to read.
 fn setup_repo_with_blind_spots(repo: &Path, home: &Path) {
     std::fs::create_dir_all(repo.join("src")).unwrap();
@@ -156,7 +156,7 @@ fn doctor_json_format() {
 fn doctor_live_blind_spots_omitted_when_graph_absent() {
     // Point doctor at a graph path that does not exist; the section must
     // serialize as null (json) and be omitted from compact output so doctor
-    // remains useful on a fresh checkout before the first `gnx analyze`.
+    // remains useful on a fresh checkout before the first `gnx index`.
     let tmp = tempfile::tempdir().unwrap();
     let missing = tmp.path().join("nope/graph.bin");
 

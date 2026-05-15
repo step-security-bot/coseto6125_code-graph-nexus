@@ -11,7 +11,7 @@ impl TantivyEngine {
     /// `Err` instead of panicking so the caller can degrade gracefully
     /// — `graph.bin` is the primary artifact; if BM25 fails to build
     /// (writer lock held by zombie, prior commit corrupt, FS full)
-    /// exact-name resolution still works and the next `gnx analyze`
+    /// exact-name resolution still works and the next `gnx index`
     /// rebuilds from scratch via the `remove_dir_all` step below.
     pub fn build_index(repo_path: &Path, graph: &ZeroCopyGraph) -> Result<(), String> {
         let index_dir = repo_path.join(".gitnexus-rs").join("tantivy");

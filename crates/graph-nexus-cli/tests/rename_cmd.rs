@@ -27,7 +27,7 @@ fn run_git(repo: &Path, args: &[&str]) {
 }
 
 /// Build a temp repo with rename_def.py + rename_user.py, init git, run
-/// `gnx analyze` to materialize a graph.bin. Returns the repo root.
+/// `gnx index` to materialize a graph.bin. Returns the repo root.
 fn setup_repo() -> tempfile::TempDir {
     let repo = tempfile::tempdir().expect("tempdir");
     let root = repo.path();
@@ -55,10 +55,10 @@ fn setup_repo() -> tempfile::TempDir {
         .env("HOME", &home)
         .current_dir(root)
         .output()
-        .expect("gnx analyze failed to spawn");
+        .expect("gnx index failed to spawn");
     assert!(
         out.status.success(),
-        "gnx analyze failed: stderr={}, stdout={}",
+        "gnx index failed: stderr={}, stdout={}",
         String::from_utf8_lossy(&out.stderr),
         String::from_utf8_lossy(&out.stdout),
     );

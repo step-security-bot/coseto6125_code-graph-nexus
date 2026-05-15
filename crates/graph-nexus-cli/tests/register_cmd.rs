@@ -43,7 +43,7 @@ fn init_repo(path: &std::path::Path) {
 }
 
 #[test]
-fn index_registers_existing_dot_gitnexus_rs_into_registry() {
+fn register_existing_dot_gitnexus_rs_into_registry() {
     let home_tmp = tempfile::tempdir().unwrap();
     let repo_tmp = tempfile::tempdir().unwrap();
 
@@ -55,7 +55,7 @@ fn index_registers_existing_dot_gitnexus_rs_into_registry() {
     std::fs::write(index_dir.join("graph.bin"), b"").unwrap();
 
     let out = Command::new(gnx_bin())
-        .args(["index", &repo_tmp.path().display().to_string()])
+        .args(["register", &repo_tmp.path().display().to_string()])
         .env("HOME", home_tmp.path())
         .output()
         .unwrap();
@@ -83,13 +83,13 @@ fn index_registers_existing_dot_gitnexus_rs_into_registry() {
 }
 
 #[test]
-fn index_rejects_path_without_dot_gitnexus_rs() {
+fn register_rejects_path_without_dot_gitnexus_rs() {
     let home_tmp = tempfile::tempdir().unwrap();
     let repo_tmp = tempfile::tempdir().unwrap();
 
     // No .gitnexus-rs/ at all
     let out = Command::new(gnx_bin())
-        .args(["index", &repo_tmp.path().display().to_string()])
+        .args(["register", &repo_tmp.path().display().to_string()])
         .env("HOME", home_tmp.path())
         .output()
         .unwrap();

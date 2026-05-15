@@ -189,7 +189,7 @@ fn try_read(path: &Path) -> io::Result<RegistryFile> {
     let parsed: RegistryFile = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
     if parsed.version != 1 {
         return Err(io::Error::other(format!(
-            "unsupported registry version {} (expected 1); run `gnx analyze --force` to rebuild",
+            "unsupported registry version {} (expected 1); run `gnx index --force` to rebuild",
             parsed.version
         )));
     }

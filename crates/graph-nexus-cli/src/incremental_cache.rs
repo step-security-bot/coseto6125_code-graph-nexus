@@ -1,5 +1,5 @@
 //! Incremental analysis cache — per-file `LocalGraph` memoization keyed by
-//! `SHA256(source_bytes)` so subsequent `gnx analyze` runs can skip the
+//! `SHA256(source_bytes)` so subsequent `gnx index` runs can skip the
 //! tree-sitter parse for files that haven't changed.
 //!
 //! ## Correctness model

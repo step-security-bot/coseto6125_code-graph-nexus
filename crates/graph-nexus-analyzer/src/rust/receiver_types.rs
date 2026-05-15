@@ -183,22 +183,10 @@ fn collect_scopes<'a>(
 
             // Recurse into the function body (nested closures get their own scope).
             if let Some(body) = child.child_by_field_name("body") {
-                collect_scopes(
-                    body,
-                    source,
-                    impl_map,
-                    current_impl_type.as_deref(),
-                    out,
-                );
+                collect_scopes(body, source, impl_map, current_impl_type.as_deref(), out);
             }
         } else {
-            collect_scopes(
-                child,
-                source,
-                impl_map,
-                current_impl_type.as_deref(),
-                out,
-            );
+            collect_scopes(child, source, impl_map, current_impl_type.as_deref(), out);
         }
     }
 }
@@ -348,24 +336,28 @@ fn rust_callee_name(call: Node<'_>, source: &[u8], locals: &LocalTypes) -> Optio
         }
 
         // Scoped path call: `Dog::new()` or `std::vec::Vec::new()`
-        "scoped_identifier" | "generic_function" => {
-            node_text(function, source)
-                .or_else(|| {
-                    function
-                        .child_by_field_name("name")
-                        .and_then(|n| node_text(n, source))
-                })
-        }
+        "scoped_identifier" | "generic_function" => node_text(function, source).or_else(|| {
+            function
+                .child_by_field_name("name")
+                .and_then(|n| node_text(n, source))
+        }),
 
         _ => {
             let text = node_text(function, source)?;
             let after_colon = text.rsplit_once("::").map(|(_, t)| t).unwrap_or(&text);
-            let after_dot = after_colon.rsplit_once('.').map(|(_, t)| t).unwrap_or(after_colon);
+            let after_dot = after_colon
+                .rsplit_once('.')
+                .map(|(_, t)| t)
+                .unwrap_or(after_colon);
             let id: String = after_dot
                 .chars()
                 .take_while(|c| c.is_alphanumeric() || *c == '_')
                 .collect();
-            if id.is_empty() { None } else { Some(id) }
+            if id.is_empty() {
+                None
+            } else {
+                Some(id)
+            }
         }
     }
 }

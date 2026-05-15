@@ -1,4 +1,4 @@
-//! Tests `gnx analyze` writes to ~/.gnx/<repo>/<branch>/ and updates registry.
+//! Tests `gnx index` writes to ~/.gnx/<repo>/<branch>/ and updates registry.
 
 use std::path::Path;
 use std::process::Command;

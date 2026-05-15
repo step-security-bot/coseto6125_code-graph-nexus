@@ -49,10 +49,7 @@ fn collect_local_types(root: Node<'_>, source: &[u8]) -> LocalTypes {
     let mut stack: Vec<Node<'_>> = vec![root];
     while let Some(n) = stack.pop() {
         if n.kind() == "function_declaration" {
-            let scope = (
-                n.start_position().row as u32,
-                n.end_position().row as u32,
-            );
+            let scope = (n.start_position().row as u32, n.end_position().row as u32);
             let mut map: HashMap<String, String> = HashMap::new();
             if let Some(params) = n.child_by_field_name("parameters") {
                 collect_params(params, source, &mut map);
@@ -184,9 +181,7 @@ fn kotlin_callee(
     // First child of call_expression is either simple_identifier or navigation_expression.
     let callee = call.named_child(0)?;
     match callee.kind() {
-        "simple_identifier" => {
-            callee.utf8_text(source).ok().map(|s| s.to_string())
-        }
+        "simple_identifier" => callee.utf8_text(source).ok().map(|s| s.to_string()),
         "navigation_expression" => {
             // navigation_expression: receiver, then navigation_suffix(.method)
             let receiver = callee.named_child(0)?;

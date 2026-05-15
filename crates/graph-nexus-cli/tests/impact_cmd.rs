@@ -198,7 +198,7 @@ fn impact_file_path_filter_keeps_substring_matches() {
             "downstream",
             "--depth",
             "5",
-            "--file_path",
+            "--file-path",
             "src/core",
         ],
     );
@@ -238,7 +238,7 @@ fn impact_relation_types_filter_short_circuits_traversal() {
             "downstream",
             "--depth",
             "5",
-            "--relation_types",
+            "--relation-types",
             "extends",
         ],
     );

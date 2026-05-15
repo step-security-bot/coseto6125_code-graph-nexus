@@ -58,10 +58,7 @@ fn collect_local_types(root: Node<'_>, source: &[u8]) -> LocalTypes {
     while let Some(n) = stack.pop() {
         match n.kind() {
             "method_declaration" | "constructor_declaration" => {
-                let scope_span = (
-                    n.start_position().row as u32,
-                    n.end_position().row as u32,
-                );
+                let scope_span = (n.start_position().row as u32, n.end_position().row as u32);
                 let mut map: HashMap<String, String> = HashMap::new();
                 // Collect typed parameters.
                 if let Some(params) = n.child_by_field_name("parameters") {
@@ -198,8 +195,7 @@ fn java_callee(
             "this" => enclosing_class_name(nodes, line),
             "super" => enclosing_superclass(nodes, line),
             "identifier" => {
-                let var =
-                    std::str::from_utf8(&source[obj.start_byte()..obj.end_byte()]).ok()?;
+                let var = std::str::from_utf8(&source[obj.start_byte()..obj.end_byte()]).ok()?;
                 locals.lookup(line, var).map(|t| t.to_string())
             }
             _ => None,

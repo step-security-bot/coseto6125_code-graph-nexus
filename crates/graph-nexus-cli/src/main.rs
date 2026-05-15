@@ -37,8 +37,10 @@ enum Commands {
     Query(commands::query::QueryArgs),
     /// Impact blast radius traversal
     Impact(commands::impact::ImpactArgs),
-    /// Analyze repository (Mock for parity harness)
-    Analyze(commands::analyze::AnalyzeArgs),
+    /// Build / refresh the code graph for a repo (incremental by default).
+    /// Aliases: `analyze` (deprecated, removal target 1.0.0).
+    #[command(alias = "analyze")]
+    Index(commands::index::IndexArgs),
     /// List all API routes
     #[command(alias = "route_map")]
     RouteMap(commands::route_map::RouteMapArgs),
@@ -81,14 +83,15 @@ enum Commands {
     Status(commands::status::StatusArgs),
     /// Interactive wizard to edit `.gitnexus-rs/config.toml`
     Config(commands::config::ConfigArgs),
-    /// Index the current working directory (wraps `analyze --repo .`)
-    #[command(alias = "analyze_here")]
-    AnalyzeHere(commands::analyze_here::AnalyzeHereArgs),
+    /// Build / refresh the code graph for the current dir (wraps `index --repo .`).
+    /// Aliases: `analyze-here` / `analyze_here` / `index_here` (snake_case for MCP-style tooling).
+    #[command(alias = "analyze-here", alias = "analyze_here", alias = "index_here")]
+    IndexHere(commands::index_here::IndexHereArgs),
     /// Given an HTTP route path, surface handler + upstream callers
     #[command(alias = "api_impact")]
     ApiImpact(commands::api_impact::ApiImpactArgs),
-    /// Recovery: register an existing `.gitnexus-rs/` folder into the registry
-    Index(commands::index::IndexArgs),
+    /// Recovery: register an existing `.gitnexus-rs/` folder into the registry.
+    Register(commands::register::RegisterArgs),
     /// Delete a registry entry by name or absolute path
     Remove(commands::remove::RemoveArgs),
     /// Enumerate calls to known HTTP / DB / Redis / queue clients
@@ -101,28 +104,28 @@ fn main() {
 
     let cli = Cli::parse();
 
-    // Analyze command doesn't need to load the graph first, it creates it
-    if let Commands::Analyze(args) = &cli.command {
-        if let Err(e) = commands::analyze::run(args.clone()) {
-            // needs Clone for args or pass by ref, maybe refactoring needed, wait... actually just pass by value
+    // Index command builds the graph (formerly `analyze`); no pre-load needed.
+    if let Commands::Index(args) = &cli.command {
+        if let Err(e) = commands::index::run(args.clone()) {
             eprintln!("Command failed: {}", e);
             std::process::exit(1);
         }
         return;
     }
 
-    // AnalyzeHere wraps Analyze with cwd; same no-graph-needed property.
-    if let Commands::AnalyzeHere(args) = &cli.command {
-        if let Err(e) = commands::analyze_here::run(args.clone()) {
+    // IndexHere wraps Index with cwd; same no-graph-needed property.
+    if let Commands::IndexHere(args) = &cli.command {
+        if let Err(e) = commands::index_here::run(args.clone()) {
             eprintln!("Command failed: {e}");
             std::process::exit(1);
         }
         return;
     }
 
-    // Index is a pure registry write (registers existing `.gitnexus-rs/` into registry).
-    if let Commands::Index(args) = &cli.command {
-        if let Err(e) = commands::index::run(args.clone()) {
+    // Register is a pure registry write (re-registers an existing
+    // `.gitnexus-rs/` folder into the registry).
+    if let Commands::Register(args) = &cli.command {
+        if let Err(e) = commands::register::run(args.clone()) {
             eprintln!("Command failed: {e}");
             std::process::exit(1);
         }
@@ -254,8 +257,8 @@ fn main() {
         Commands::Config(args) => args.repo.as_deref(),
         Commands::ApiImpact(args) => args.repo.as_deref(),
         Commands::ToolMap(args) => args.repo.as_deref(),
-        Commands::Analyze(_)
-        | Commands::AnalyzeHere(_)
+        Commands::Index(_)
+        | Commands::IndexHere(_)
         | Commands::Init(_)
         | Commands::HookHandle(_)
         | Commands::HookWatcher(_)
@@ -264,7 +267,7 @@ fn main() {
         | Commands::List(_)
         | Commands::VerifyResolver(_)
         | Commands::Doctor(_)
-        | Commands::Index(_)
+        | Commands::Register(_)
         | Commands::Remove(_) => None,
     };
     let cwd = repo_opt
@@ -295,8 +298,8 @@ fn main() {
         Commands::Cluster(args) => commands::cluster::run(args, &engine),
         Commands::ApiImpact(args) => commands::api_impact::run(args, &engine),
         Commands::ToolMap(args) => commands::tool_map::run(args, &engine),
-        Commands::Analyze(_)
-        | Commands::AnalyzeHere(_)
+        Commands::Index(_)
+        | Commands::IndexHere(_)
         | Commands::Init(_)
         | Commands::HookHandle(_)
         | Commands::HookWatcher(_)
@@ -308,7 +311,7 @@ fn main() {
         | Commands::Clean(_)
         | Commands::Status(_)
         | Commands::Config(_)
-        | Commands::Index(_)
+        | Commands::Register(_)
         | Commands::Remove(_) => Ok(()), // Handled above
     };
 

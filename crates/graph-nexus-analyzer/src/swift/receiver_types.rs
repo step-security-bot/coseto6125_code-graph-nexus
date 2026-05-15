@@ -99,7 +99,10 @@ pub fn collect_bindings(root: Node<'_>, source: &[u8]) -> SwiftBindings {
         }
     }
 
-    SwiftBindings { fn_scopes, class_scopes }
+    SwiftBindings {
+        fn_scopes,
+        class_scopes,
+    }
 }
 
 /// Extract the type-name and (optional) first heritage entry from a Swift
@@ -119,8 +122,7 @@ fn swift_class_name_and_super(node: Node<'_>, source: &[u8]) -> Option<(String, 
                 // Extension: `extension Apple { ... }` puts name inside user_type.
                 if let Some(ti) = child.named_child(0) {
                     if ti.kind() == "type_identifier" {
-                        if let Ok(s) =
-                            std::str::from_utf8(&source[ti.start_byte()..ti.end_byte()])
+                        if let Ok(s) = std::str::from_utf8(&source[ti.start_byte()..ti.end_byte()])
                         {
                             name = Some(s.to_string());
                         }
@@ -175,22 +177,20 @@ fn collect_typed_swift_params(fn_node: Node<'_>, source: &[u8], out: &mut HashMa
             for child in n.children(&mut c) {
                 match child.kind() {
                     "simple_identifier" if id.is_none() => {
-                        id = std::str::from_utf8(&source[child.start_byte()..child.end_byte()])
-                            .ok();
+                        id =
+                            std::str::from_utf8(&source[child.start_byte()..child.end_byte()]).ok();
                     }
                     "user_type" if ty.is_none() => {
                         if let Some(ti) = child.named_child(0) {
                             if ti.kind() == "type_identifier" {
-                                ty = std::str::from_utf8(
-                                    &source[ti.start_byte()..ti.end_byte()],
-                                )
-                                .ok();
+                                ty = std::str::from_utf8(&source[ti.start_byte()..ti.end_byte()])
+                                    .ok();
                             }
                         }
                     }
                     "type_identifier" if ty.is_none() => {
-                        ty = std::str::from_utf8(&source[child.start_byte()..child.end_byte()])
-                            .ok();
+                        ty =
+                            std::str::from_utf8(&source[child.start_byte()..child.end_byte()]).ok();
                     }
                     _ => {}
                 }
@@ -253,9 +253,9 @@ fn collect_typed_swift_properties(
                                     }
                                 }
                             } else if sub.kind() == "type_identifier" {
-                                if let Ok(s) = std::str::from_utf8(
-                                    &source[sub.start_byte()..sub.end_byte()],
-                                ) {
+                                if let Ok(s) =
+                                    std::str::from_utf8(&source[sub.start_byte()..sub.end_byte()])
+                                {
                                     ty = Some(s.to_string());
                                     break;
                                 }
@@ -332,11 +332,7 @@ pub fn extract_swift_calls(
     }
 }
 
-fn swift_callee_name(
-    call: Node<'_>,
-    source: &[u8],
-    bindings: &SwiftBindings,
-) -> Option<String> {
+fn swift_callee_name(call: Node<'_>, source: &[u8], bindings: &SwiftBindings) -> Option<String> {
     // The callee is the first non-call-suffix named child of `call_expression`.
     let target = first_named_where(call, |ch| ch.kind() != "call_suffix")?;
     let line = call.start_position().row as u32;

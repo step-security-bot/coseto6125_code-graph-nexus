@@ -23,7 +23,7 @@ pub struct Config {
 pub struct EmbeddingConfig {
     /// **stored** — model identifier. Currently `embeddings.rs` is hard-wired
     /// to `bge-m3` (vendored ONNX from HuggingFace); the configured value
-    /// is preserved but ignored by `gnx analyze`. Wiring lands when the
+    /// is preserved but ignored by `gnx index`. Wiring lands when the
     /// embedding backend gains an HTTP API mode.
     #[serde(default = "default_embedding_model")]
     pub model: String,

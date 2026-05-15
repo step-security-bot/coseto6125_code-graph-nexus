@@ -1,4 +1,4 @@
-//! Tests `gnx analyze-here` indexes the current working directory.
+//! Tests `gnx index-here` indexes the current working directory.
 
 use std::path::Path;
 use std::process::Command;

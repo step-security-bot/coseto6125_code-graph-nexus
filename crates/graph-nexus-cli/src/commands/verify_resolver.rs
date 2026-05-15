@@ -19,7 +19,7 @@ pub struct VerifyResolverArgs {
     pub oracle: PathBuf,
 
     /// Path to the gnx resolver dump JSONL (produced by
-    /// `gnx analyze --dump-resolver`).
+    /// `gnx index --dump-resolver`).
     #[arg(long)]
     pub gnx: PathBuf,
 

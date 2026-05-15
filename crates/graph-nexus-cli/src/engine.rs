@@ -49,7 +49,7 @@ fn validate_header(bytes: &[u8]) -> io::Result<()> {
             io::ErrorKind::InvalidData,
             format!(
                 "graph.bin: incompatible format version {version} \
-                 (this reader expects {GRAPH_FORMAT_VERSION}) — run `gnx analyze` to regenerate"
+                 (this reader expects {GRAPH_FORMAT_VERSION}) — run `gnx index` to regenerate"
             ),
         ));
     }
