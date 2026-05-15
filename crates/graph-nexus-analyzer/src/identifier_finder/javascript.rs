@@ -6,7 +6,7 @@
 use super::generic::find_by_kinds;
 use graph_nexus_core::analyzer::types::IdentifierRange;
 
-const KINDS: &[&str] = &[
+pub const KINDS: &[&str] = &[
     "identifier",
     "property_identifier",
     "shorthand_property_identifier",

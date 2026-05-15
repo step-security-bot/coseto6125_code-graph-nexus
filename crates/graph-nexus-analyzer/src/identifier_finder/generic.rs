@@ -83,19 +83,31 @@ fn walk(
     }
 }
 
-/// Parse `source` with `language` and emit a byte-range for every
-/// whole-word occurrence of `target` inside any node whose kind is in
-/// `comment_kinds`. "Whole-word" means the character on each side of
-/// the match (in the comment's own text) is not an identifier
-/// character (`[A-Za-z0-9_]`).
-///
-/// Comments that don't contain the target are skipped; comments that
-/// contain it but as part of a longer word (e.g. `// barfoo` when
-/// renaming `foo`) emit no hit.
+/// Whole-word matches of `target` inside any AST node whose kind is in
+/// `comment_kinds`. Word boundary: bytes on each side (within the
+/// comment slice) must not satisfy `is_word_byte` — non-ASCII bytes
+/// count as word bytes so adjacent CJK letters form a boundary.
 pub fn find_in_comments(
     source: &[u8],
     target: &str,
     language: &tree_sitter::Language,
+    comment_kinds: &[&str],
+) -> Vec<IdentifierRange> {
+    find_combined(source, target, language, &[], comment_kinds)
+}
+
+/// Single-parse combined walker: emit AST identifier-name hits AND
+/// comment-text hits in one tree traversal. Used by `gnx rename
+/// --code --comment` to halve tree-sitter parse cost (parse is the
+/// dominant cost in the rename pipeline). When only one mode is
+/// active the dispatcher prefers `find_by_kinds` / `find_in_comments`
+/// so it doesn't pay for the unused kind set; both names route here
+/// with an empty slice on the unused side.
+pub fn find_combined(
+    source: &[u8],
+    target: &str,
+    language: &tree_sitter::Language,
+    id_kinds: &[&str],
     comment_kinds: &[&str],
 ) -> Vec<IdentifierRange> {
     let mut parser = Parser::new();
@@ -106,14 +118,24 @@ pub fn find_in_comments(
         return Vec::new();
     };
     let mut out = Vec::new();
-    walk_comments(tree.root_node(), source, target.as_bytes(), comment_kinds, &mut out);
+    walk_combined(
+        tree.root_node(),
+        source,
+        target,
+        target.as_bytes(),
+        id_kinds,
+        comment_kinds,
+        &mut out,
+    );
     out
 }
 
-fn walk_comments(
+fn walk_combined(
     node: Node<'_>,
     source: &[u8],
+    target: &str,
     needle: &[u8],
+    id_kinds: &[&str],
     comment_kinds: &[&str],
     out: &mut Vec<IdentifierRange>,
 ) {
@@ -127,9 +149,22 @@ fn walk_comments(
         // Comments don't have meaningful identifier children — skip recursion.
         return;
     }
+    if id_kinds.contains(&kind) {
+        if let Ok(text) = node.utf8_text(source) {
+            if text == target {
+                let start = node.start_position();
+                out.push(IdentifierRange {
+                    start_byte: node.start_byte(),
+                    end_byte: node.end_byte(),
+                    row: start.row,
+                    col: start.column,
+                });
+            }
+        }
+    }
     let mut c = node.walk();
     for child in node.children(&mut c) {
-        walk_comments(child, source, needle, comment_kinds, out);
+        walk_combined(child, source, target, needle, id_kinds, comment_kinds, out);
     }
 }
 

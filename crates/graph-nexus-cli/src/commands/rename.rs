@@ -30,7 +30,8 @@
 use crate::engine::Engine;
 use clap::Args;
 use graph_nexus_analyzer::identifier_finder::{
-    find_comment_occurrences, find_identifier_occurrences, find_markdown_occurrences,
+    find_code_and_comment_occurrences, find_comment_occurrences, find_identifier_occurrences,
+    find_markdown_occurrences,
 };
 use graph_nexus_core::analyzer::types::IdentifierRange;
 use graph_nexus_core::registry::atomic_write_bytes;
@@ -174,12 +175,7 @@ pub fn run(args: RenameArgs, engine: &Engine) -> Result<(), GnxError> {
         );
     }
 
-    // Collect hits per mode, keyed by absolute path. We dedupe by
-    // (path, start_byte) at the end so a comment-mode hit and a
-    // code-mode hit at the same byte (impossible in practice but
-    // cheap to guard) collapse cleanly.
-    let mut per_file: std::collections::HashMap<PathBuf, Vec<IdentifierRange>> =
-        std::collections::HashMap::new();
+    let mut hits: Vec<(PathBuf, Vec<IdentifierRange>)> = Vec::new();
 
     if do_code || do_comment {
         for abs_path in &code_candidates {
@@ -191,15 +187,19 @@ pub fn run(args: RenameArgs, engine: &Engine) -> Result<(), GnxError> {
             let Ok(bytes) = std::fs::read(abs_path) else {
                 continue;
             };
-            let mut hits: Vec<IdentifierRange> = Vec::new();
-            if do_code {
-                hits.extend(find_identifier_occurrences(&rel_path, &bytes, &args.symbol));
-            }
-            if do_comment {
-                hits.extend(find_comment_occurrences(&rel_path, &bytes, &args.symbol));
-            }
-            if !hits.is_empty() {
-                per_file.entry(abs_path.clone()).or_default().extend(hits);
+            // Single tree-sitter parse when both code AND comment are on
+            // (halves parse cost — parse is the dominant per-file cost
+            // in the rename pipeline). Otherwise hit the dedicated
+            // single-mode entry points so we don't pay for the unused
+            // kind set's contains-check overhead.
+            let file_hits: Vec<IdentifierRange> = match (do_code, do_comment) {
+                (true, true) => find_code_and_comment_occurrences(&rel_path, &bytes, &args.symbol),
+                (true, false) => find_identifier_occurrences(&rel_path, &bytes, &args.symbol),
+                (false, true) => find_comment_occurrences(&rel_path, &bytes, &args.symbol),
+                (false, false) => continue,
+            };
+            if !file_hits.is_empty() {
+                hits.push((abs_path.clone(), file_hits));
             }
         }
     }
@@ -219,24 +219,11 @@ pub fn run(args: RenameArgs, engine: &Engine) -> Result<(), GnxError> {
             let Ok(bytes) = std::fs::read(&abs_path) else {
                 continue;
             };
-            let hits = find_markdown_occurrences(&bytes, &args.symbol);
-            if !hits.is_empty() {
-                per_file.entry(abs_path).or_default().extend(hits);
+            let md_hits = find_markdown_occurrences(&bytes, &args.symbol);
+            if !md_hits.is_empty() {
+                hits.push((abs_path, md_hits));
             }
         }
-    }
-
-    // Dedupe hits within a file by (start_byte, end_byte) and sort
-    // descending so apply_rename can splice without offset shift.
-    let mut hits: Vec<(PathBuf, Vec<IdentifierRange>)> = Vec::with_capacity(per_file.len());
-    for (path, mut ranges) in per_file {
-        ranges.sort_by(|a, b| {
-            a.start_byte
-                .cmp(&b.start_byte)
-                .then(a.end_byte.cmp(&b.end_byte))
-        });
-        ranges.dedup_by(|a, b| a.start_byte == b.start_byte && a.end_byte == b.end_byte);
-        hits.push((path, ranges));
     }
 
     if args.dry_run {

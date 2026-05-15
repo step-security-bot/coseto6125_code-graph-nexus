@@ -11,7 +11,7 @@
 use super::generic::find_in_tree;
 use graph_nexus_core::analyzer::types::IdentifierRange;
 
-const KINDS: &[&str] = &["name"];
+pub const KINDS: &[&str] = &["name"];
 // `variable_name` wraps `$foo` and contains a `name` child whose text is
 // `foo` without the `$`. Skipping the subtree prevents `gnx rename foo`
 // from accidentally rewriting every `$foo` variable. Variable rename is

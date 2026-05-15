@@ -10,7 +10,7 @@
 use super::generic::find_by_kinds;
 use graph_nexus_core::analyzer::types::IdentifierRange;
 
-const KINDS: &[&str] = &["identifier", "constant"];
+pub const KINDS: &[&str] = &["identifier", "constant"];
 
 pub fn find_identifier_occurrences(source: &[u8], target_name: &str) -> Vec<IdentifierRange> {
     find_by_kinds(

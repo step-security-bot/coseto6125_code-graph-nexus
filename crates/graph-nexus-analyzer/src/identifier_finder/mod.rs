@@ -24,7 +24,7 @@ pub mod rust;
 pub mod swift;
 pub mod typescript;
 
-use generic::{collect_whole_word_hits, find_in_comments};
+use generic::{collect_whole_word_hits, find_combined, find_in_comments};
 use graph_nexus_core::analyzer::types::IdentifierRange;
 
 /// Dispatch identifier-occurrence scan to the matching per-language
@@ -71,6 +71,92 @@ fn ext_of(path: &str) -> String {
         .unwrap_or_default()
 }
 
+/// Returns the `(tree-sitter Language, identifier kinds, comment kinds)`
+/// triple for a file extension. Centralises the per-language dispatch
+/// so the comment-only and the combined (code + comment) entry points
+/// stay in sync. `None` for unsupported extensions.
+fn lang_dispatch(ext: &str) -> Option<(tree_sitter::Language, &'static [&'static str], &'static [&'static str])> {
+    let r: (tree_sitter::Language, &'static [&'static str], &'static [&'static str]) = match ext {
+        "py" | "pyi" => (
+            tree_sitter_python::LANGUAGE.into(),
+            python::KINDS,
+            &["comment"],
+        ),
+        "ts" => (
+            tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+            typescript::KINDS,
+            &["comment"],
+        ),
+        "tsx" => (
+            tree_sitter_typescript::LANGUAGE_TSX.into(),
+            typescript::KINDS,
+            &["comment"],
+        ),
+        "js" | "jsx" | "mjs" | "cjs" => (
+            tree_sitter_javascript::LANGUAGE.into(),
+            javascript::KINDS,
+            &["comment"],
+        ),
+        "rs" => (
+            tree_sitter_rust::LANGUAGE.into(),
+            rust::KINDS,
+            &["line_comment", "block_comment"],
+        ),
+        "java" => (
+            tree_sitter_java::LANGUAGE.into(),
+            java::KINDS,
+            &["line_comment", "block_comment"],
+        ),
+        "kt" | "kts" => (
+            tree_sitter_kotlin::LANGUAGE.into(),
+            kotlin::KINDS,
+            &["line_comment", "multiline_comment"],
+        ),
+        "cs" => (
+            tree_sitter_c_sharp::LANGUAGE.into(),
+            c_sharp::KINDS,
+            &["comment"],
+        ),
+        "go" => (
+            tree_sitter_go::LANGUAGE.into(),
+            go::KINDS,
+            &["comment"],
+        ),
+        "php" => (
+            tree_sitter_php::LANGUAGE_PHP.into(),
+            php::KINDS,
+            &["comment"],
+        ),
+        "rb" => (
+            tree_sitter_ruby::LANGUAGE.into(),
+            ruby::KINDS,
+            &["comment"],
+        ),
+        "swift" => (
+            tree_sitter_swift::LANGUAGE.into(),
+            swift::KINDS,
+            &["comment", "multiline_comment"],
+        ),
+        "c" | "h" => (
+            tree_sitter_c::LANGUAGE.into(),
+            c::KINDS,
+            &["comment"],
+        ),
+        "cpp" | "hpp" | "cc" | "hh" | "cxx" | "hxx" => (
+            tree_sitter_cpp::LANGUAGE.into(),
+            cpp::KINDS,
+            &["comment"],
+        ),
+        "dart" => (
+            tree_sitter_dart::LANGUAGE.into(),
+            dart::KINDS,
+            &["comment", "documentation_comment"],
+        ),
+        _ => return None,
+    };
+    Some(r)
+}
+
 /// Whole-word matches of `target_name` inside AST comment nodes
 /// (line + block per language). Unsupported extensions emit `Vec::new()`.
 pub fn find_comment_occurrences(
@@ -78,38 +164,26 @@ pub fn find_comment_occurrences(
     source: &[u8],
     target_name: &str,
 ) -> Vec<IdentifierRange> {
-    let ext = ext_of(path);
-    let (language, kinds): (tree_sitter::Language, &[&str]) = match ext.as_str() {
-        "py" | "pyi" => (tree_sitter_python::LANGUAGE.into(), &["comment"]),
-        "ts" => (tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(), &["comment"]),
-        "tsx" => (tree_sitter_typescript::LANGUAGE_TSX.into(), &["comment"]),
-        "js" | "jsx" | "mjs" | "cjs" => (tree_sitter_javascript::LANGUAGE.into(), &["comment"]),
-        "rs" => (
-            tree_sitter_rust::LANGUAGE.into(),
-            &["line_comment", "block_comment"],
-        ),
-        "java" => (tree_sitter_java::LANGUAGE.into(), &["line_comment", "block_comment"]),
-        "kt" | "kts" => (
-            tree_sitter_kotlin::LANGUAGE.into(),
-            &["line_comment", "multiline_comment"],
-        ),
-        "cs" => (tree_sitter_c_sharp::LANGUAGE.into(), &["comment"]),
-        "go" => (tree_sitter_go::LANGUAGE.into(), &["comment"]),
-        "php" => (tree_sitter_php::LANGUAGE_PHP.into(), &["comment"]),
-        "rb" => (tree_sitter_ruby::LANGUAGE.into(), &["comment"]),
-        "swift" => (tree_sitter_swift::LANGUAGE.into(), &["comment", "multiline_comment"]),
-        "c" | "h" => (tree_sitter_c::LANGUAGE.into(), &["comment"]),
-        "cpp" | "hpp" | "cc" | "hh" | "cxx" | "hxx" => (
-            tree_sitter_cpp::LANGUAGE.into(),
-            &["comment"],
-        ),
-        "dart" => (
-            tree_sitter_dart::LANGUAGE.into(),
-            &["comment", "documentation_comment"],
-        ),
-        _ => return Vec::new(),
+    let Some((language, _id, comment_kinds)) = lang_dispatch(&ext_of(path)) else {
+        return Vec::new();
     };
-    find_in_comments(source, target_name, &language, kinds)
+    find_in_comments(source, target_name, &language, comment_kinds)
+}
+
+/// Combined single-parse pass: returns both AST-identifier hits AND
+/// comment-text hits for `target_name`. Halves tree-sitter parse cost
+/// for `--code --comment` mode (parse is the dominant cost in the
+/// rename pipeline). Falls through to `Vec::new()` on unsupported
+/// extensions, just like the single-mode entry points.
+pub fn find_code_and_comment_occurrences(
+    path: &str,
+    source: &[u8],
+    target_name: &str,
+) -> Vec<IdentifierRange> {
+    let Some((language, id_kinds, comment_kinds)) = lang_dispatch(&ext_of(path)) else {
+        return Vec::new();
+    };
+    find_combined(source, target_name, &language, id_kinds, comment_kinds)
 }
 
 /// Whole-word scan for `target_name` across raw bytes (Markdown has no
